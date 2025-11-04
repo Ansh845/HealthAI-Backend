@@ -6,7 +6,7 @@ const userSchema = new mongoose.Schema(
     email: { type: String, required: true, unique: true, lowercase: true },
     password: { type: String, default: null },
     clerkId: { type: String, required: true, unique: true },
-    role: { type: String, enum: ["user", "doctor", "admin"], default: "user" },
+    role: { type: String, enum: ["patient", "doctor", "admin","user"], default: "patient" },
   
 
   // --- Verification Fields ---

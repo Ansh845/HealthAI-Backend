@@ -68,40 +68,7 @@ app.use(express.urlencoded({ extended: true })); // Needed for form data
 
 // --- Simple Middleware to get User from DB based on Clerk ID ---
 // Use Clerk's backend SDK for robust authentication (in real app)
-const getUserMiddleware = async (req, res, next) => {
-    // Assume clerkId is sent in a header or derived from a Clerk token
-    // THIS IS SIMPLISTIC - USE CLERK SDK FOR PRODUCTION
-    const authHeader = req.headers['authorization']; // Example: Bearer <clerk_id>
-    const clerkId = authHeader?.split(' ')[1]; // Highly insecure, just for demo
 
-    if (!clerkId) {
-        // If checking status, allow proceeding without user for now
-        if (req.path === '/api/user/status' && req.method === 'GET') {
-            req.user = null;
-            return next();
-        }
-         if (req.path === '/api/addUser' && req.method === 'POST') {
-             return next(); // Allow addUser without this middleware
-         }
-        return res.status(401).json({ message: 'Unauthorized: No Clerk ID provided' });
-    }
-    try {
-        const user = await User.findOne({ clerkId: clerkId });
-        if (!user) {
-             if (req.path === '/api/user/status' && req.method === 'GET') {
-                req.user = null; // User exists in Clerk but not DB yet
-                return next();
-            }
-            return res.status(404).json({ message: 'User not found in DB' });
-        }
-        req.user = user; // Attach user object to request
-        next();
-    } catch (err) {
-        console.error("Middleware error:", err);
-        res.status(500).json({ message: "Server error in middleware" });
-    }
-};
-app.use('/api', getUserMiddleware); 
 // --- End Middleware ---
 
 
@@ -113,16 +80,14 @@ app.get("/", (req, res) => {
   res.json({ message: "Server running successfully 🚀" });
 });
 
+//add a new clerk user to backend db
 app.post("/api/addUser", async (req, res) => { // Keep this outside middleware or adjust middleware
   try {
     const { clerkId, email, name, role } = req.body;
     console.log("addUser called with:", { clerkId, email, name, role });
-
     if (!clerkId || !email || !name) {
          return res.status(400).json({ message: "Missing required fields: clerkId, email, name" });
     }
-
-
     let user = await User.findOne({ clerkId });
     if (!user) {
       user = new User({ clerkId, email, name, role: role || 'user' }); // Ensure role defaults to user
@@ -141,6 +106,68 @@ app.post("/api/addUser", async (req, res) => { // Keep this outside middleware o
     return res.status(500).json({ message: "Server error" });
   }
 });
+
+// --- Update User Role ---
+// --- Update User Role by Clerk ID ---
+app.post("/api/user/set-role", async (req, res) => {
+  const { clerkId, role } = req.body;
+
+  // Validate input
+  if (!clerkId) {
+    return res.status(400).json({ success: false, message: "Missing clerkId" });
+  }
+
+  if (!role || !["patient", "doctor"].includes(role.toLowerCase())) {
+    return res.status(400).json({ success: false, message: "Invalid or missing role" });
+  }
+
+  try {
+    let user = await User.findOne({ clerkId: clerkId });
+
+    if (!user) {
+      return res.status(404).json({ success: false, message: "User not found" });
+    }
+
+    user.role = role.toLowerCase();
+    await user.save();
+
+    return res.status(200).json({
+      success: true,
+      message: `Role updated to '${role}' successfully`,
+      user,
+    });
+  } catch (err) {
+    console.error("Role update error:", err);
+    return res.status(500).json({ success: false, message: "Server error updating role" });
+  }
+});
+
+
+// --- Get User Role by Clerk ID ---
+app.get("/api/user/role/:clerkId", async (req, res) => {
+  const { clerkId } = req.params;
+  if (!clerkId) {
+    return res.status(400).json({ message: "Clerk ID is required in params" });
+  }
+
+  try {
+    const user = await User.findOne({ clerkId: clerkId });
+
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    return res.status(200).json({ 
+      message: "User role fetched successfully", 
+      role: user.role || null 
+    });
+
+  } catch (err) {
+    console.error("Error fetching user role:", err);
+    res.status(500).json({ message: "Server error while fetching role" });
+  }
+});
+
 
 // --- Verification Endpoint ---
 app.post("/api/user/verify", async (req, res) => {
